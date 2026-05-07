@@ -1,0 +1,5 @@
+# frontend/requirements.txt
+# Install into the shared venv: pip install -r frontend/requirements.txt
+# (backend/requirements.txt covers the rest of the stack)
+
+streamlit>=1.40

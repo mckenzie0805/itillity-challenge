@@ -1,0 +1,746 @@
+"""
+frontend/streamlit_app.py
+=========================
+Itility — Smart Factory Operations Center
+Chat UI built on Streamlit 1.57.  Imports the LangGraph backend in-process;
+no HTTP layer, no FastAPI, no SSE.
+
+Contract with backend.graph (do NOT change — backend dev builds to this):
+    from backend.graph import build_graph, stream_chat, resume_chat
+
+    graph, config = build_graph(thread_id)
+    events = stream_chat(graph, user_text, thread_id)   # generator of event dicts
+    events = resume_chat(graph, user_text, thread_id)   # used after interrupt event
+
+Event types (yielded as dicts):
+    {"type": "token",       "data": "<text fragment>"}
+    {"type": "tool_call",   "data": {"name": "...", "args": {...}}}
+    {"type": "tool_result", "data": {"name": "...", "result": {...}}}
+    {"type": "interrupt",   "data": {"proposals": [...], "summary": "..."}}
+    {"type": "agent_step",  "data": {"agent": "supervisor|analyst|recommender|memory|hitl"}}
+    {"type": "final",       "data": "<final assistant message>"}
+
+Partner notes (for Codex / backend integration):
+  - All session state keys are prefixed with no namespace conflicts.
+  - The _stub_* functions below are the ONLY thing you need to replace when
+    backend.graph is ready.  Search "STUB" to find them.
+  - HITL flow: awaiting_approval flag gates resume_chat vs stream_chat.
+  - Proposal rendering lives in _render_hitl_card(); backend just needs to
+    produce the correct interrupt event dict shape.
+  - Suggestion chips write to st.session_state["pending_input"] which the
+    chat_input reads as its value.
+
+# why: in-process import keeps it one process, one port (8501), zero HTTP plumbing.
+"""
+
+from __future__ import annotations
+
+import uuid
+import json
+import traceback
+from typing import Generator
+
+import streamlit as st
+
+# ---------------------------------------------------------------------------
+# Page config — must be the VERY FIRST Streamlit call in the script
+# ---------------------------------------------------------------------------
+st.set_page_config(
+    page_title="Itility — Smart Factory Operations Center",
+    page_icon=":factory:",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+# ---------------------------------------------------------------------------
+# Backend import (with graceful stub fallback for UI-only development)
+# ---------------------------------------------------------------------------
+# why: we need to iterate on the UI before the backend is wired; the stub lets
+# us demo the full UX flow in isolation.  Remove _STUB_MODE when integrating.
+
+_STUB_MODE = False  # Set to True only if backend.graph is not yet available
+
+try:
+    from backend.graph import build_graph, stream_chat, resume_chat  # type: ignore[import-untyped]
+    _STUB_MODE = False
+except ModuleNotFoundError:
+    _STUB_MODE = True
+
+# ---------------------------------------------------------------------------
+# STUB IMPLEMENTATION — remove / replace with real backend when ready
+# ---------------------------------------------------------------------------
+
+def _stub_build_graph(thread_id: str):  # noqa: D401
+    """STUB: returns a fake graph handle and config dict."""
+    return {"_stub": True, "thread_id": thread_id}, {"configurable": {"thread_id": thread_id}}
+
+
+def _stub_stream_chat(graph: dict, user_text: str, thread_id: str) -> Generator[dict, None, None]:
+    """STUB: yields realistic-looking events so the UI can be validated end-to-end.
+
+    The sequence mirrors a real 'recommend factory 3' turn:
+      agent_step(supervisor) → agent_step(analyst) → tool_call → tool_result
+      → agent_step(recommender) → tool_call → tool_result
+      → interrupt(proposals) → final(summary)
+    """
+    import time
+
+    # --- supervisor routing ---
+    yield {"type": "agent_step", "data": {"agent": "supervisor"}}
+    time.sleep(0.05)
+
+    if "recommend" in user_text.lower() or "factory" in user_text.lower():
+        # --- analyst path ---
+        yield {"type": "agent_step", "data": {"agent": "analyst"}}
+        yield {
+            "type": "tool_call",
+            "data": {"name": "segment_fleet", "args": {"factory": 3}},
+        }
+        yield {
+            "type": "tool_result",
+            "data": {
+                "name": "segment_fleet",
+                "result": {"UNDERUTILIZED": 312, "AT_RISK": 18, "BALANCED": 74},
+            },
+        }
+
+        # --- recommender path ---
+        yield {"type": "agent_step", "data": {"agent": "recommender"}}
+        yield {
+            "type": "tool_call",
+            "data": {"name": "calculate_rightsizing", "args": {"ipc_id": "ITLT3042", "target_cpu_mhz": 2400}},
+        }
+        yield {
+            "type": "tool_result",
+            "data": {
+                "name": "calculate_rightsizing",
+                "result": {"safe": True, "p95_peak_at_target": 0.31, "mhz_reclaimed": 3200},
+            },
+        }
+
+        # --- HITL interrupt ---
+        yield {
+            "type": "interrupt",
+            "data": {
+                "summary": "I found 3 safe downsize candidates in Factory 3.",
+                "proposals": [
+                    {
+                        "ipc_id": "ITLT3042",
+                        "factory": 3,
+                        "action": "downsize",
+                        "from_cpu_mhz": 5600,
+                        "to_cpu_mhz": 2400,
+                        "reason": "Mean avg util 3.1%, p95 peak 31% — safe headroom at target.",
+                        "headroom_pct_at_target": 69.0,
+                    },
+                    {
+                        "ipc_id": "ITLT3107",
+                        "factory": 3,
+                        "action": "downsize",
+                        "from_cpu_mhz": 5600,
+                        "to_cpu_mhz": 2400,
+                        "reason": "Mean avg util 2.7%, p95 peak 28% — very low utilisation.",
+                        "headroom_pct_at_target": 72.0,
+                    },
+                    {
+                        "ipc_id": "ITLT3201",
+                        "factory": 3,
+                        "action": "downsize",
+                        "from_cpu_mhz": 4800,
+                        "to_cpu_mhz": 2400,
+                        "reason": "Mean avg util 4.4%, p95 peak 37% — safe at 2400 MHz.",
+                        "headroom_pct_at_target": 63.0,
+                    },
+                ],
+            },
+        }
+        return  # graph is paused; no final event until resume
+
+    elif "overload" in user_text.lower() or "at_risk" in user_text.lower() or "overloaded" in user_text.lower():
+        yield {"type": "agent_step", "data": {"agent": "analyst"}}
+        yield {
+            "type": "tool_call",
+            "data": {"name": "top_at_risk", "args": {"n": 5}},
+        }
+        yield {
+            "type": "tool_result",
+            "data": {
+                "name": "top_at_risk",
+                "result": [
+                    {"ipc_id": "ITLT1058", "factory": 1, "days_peak_over_80": 42, "mean_avg_util": 0.76},
+                    {"ipc_id": "ITLT2311", "factory": 2, "days_peak_over_80": 38, "mean_avg_util": 0.71},
+                ],
+            },
+        }
+        yield {
+            "type": "final",
+            "data": (
+                "**Most overloaded IPCs** (by sustained-peak days):\n\n"
+                "| IPC | Factory | Hot days (>80% peak) | Mean avg util |\n"
+                "|---|---|---|---|\n"
+                "| ITLT1058 | 1 | 42 | 76% |\n"
+                "| ITLT2311 | 2 | 38 | 71% |\n\n"
+                "These 336 AT_RISK IPCs need monitoring. Recommend starting in Factory 1."
+            ),
+        }
+
+    elif "preference" in user_text.lower() or "saved" in user_text.lower():
+        yield {"type": "agent_step", "data": {"agent": "memory"}}
+        yield {
+            "type": "tool_call",
+            "data": {"name": "recall_operator_preferences", "args": {"operator_id": "default"}},
+        }
+        yield {
+            "type": "tool_result",
+            "data": {
+                "name": "recall_operator_preferences",
+                "result": [
+                    {"rule": "min_cpu_mhz", "scope": {"value": 2400}, "reason": "Floor set after review session"},
+                ],
+            },
+        }
+        yield {
+            "type": "final",
+            "data": (
+                "**Your saved preferences:**\n\n"
+                "- `min_cpu_mhz = 2400` — no downsize proposals below 2400 MHz "
+                "(set after your last review session)\n\n"
+                "No other active preferences.  Reply with *'never go below X MHz'* "
+                "or *'skip factory Y'* to add a rule."
+            ),
+        }
+
+    else:
+        # generic analyst overview
+        yield {"type": "agent_step", "data": {"agent": "analyst"}}
+        yield {
+            "type": "tool_call",
+            "data": {"name": "load_fleet_snapshot", "args": {}},
+        }
+        yield {
+            "type": "tool_result",
+            "data": {
+                "name": "load_fleet_snapshot",
+                "result": {
+                    "total_ipcs": 4261,
+                    "factories": 5,
+                    "date_range": "01 May 2021 – 30 Jun 2021",
+                    "buckets": {
+                        "UNDERUTILIZED": 2648,
+                        "LOW_CONFIDENCE": 554,
+                        "BALANCED": 403,
+                        "AT_RISK": 336,
+                        "WATCH": 320,
+                    },
+                },
+            },
+        }
+        yield {
+            "type": "final",
+            "data": (
+                "**Fleet snapshot — 4,261 IPCs across 5 factories (May–Jun 2021)**\n\n"
+                "| Bucket | IPCs | Fleet % |\n"
+                "|---|---|---|\n"
+                "| UNDERUTILIZED | 2,648 | 62% |\n"
+                "| LOW_CONFIDENCE | 554 | 13% |\n"
+                "| BALANCED | 403 | 10% |\n"
+                "| AT_RISK | 336 | 8% |\n"
+                "| WATCH | 320 | 8% |\n\n"
+                "**Start here:** Factory 3 has the highest density of UNDERUTILIZED IPCs.  "
+                "Also note: 447 IPCs have mid-window CPU spec changes — these are in "
+                "LOW_CONFIDENCE and need investigation before any action.  "
+                "Use *'Recommend right-sizing for factory 3'* to begin."
+            ),
+        }
+
+
+def _stub_resume_chat(graph: dict, user_text: str, thread_id: str) -> Generator[dict, None, None]:
+    """STUB: parses the operator's approval reply and returns final event."""
+    import time
+
+    yield {"type": "agent_step", "data": {"agent": "hitl"}}
+    time.sleep(0.05)
+    yield {"type": "agent_step", "data": {"agent": "memory"}}
+    yield {
+        "type": "tool_call",
+        "data": {"name": "record_decision", "args": {"ipc_id": "ITLT3042", "status": "approved"}},
+    }
+    yield {
+        "type": "tool_result",
+        "data": {"name": "record_decision", "result": {"ok": True}},
+    }
+
+    # Check for induced rule in the reply
+    text_lower = user_text.lower()
+    induced_note = ""
+    if "2400" in text_lower or "never below" in text_lower:
+        yield {
+            "type": "tool_call",
+            "data": {
+                "name": "upsert_preference",
+                "args": {"rule": "min_cpu_mhz", "scope": {"value": 2400}},
+            },
+        }
+        yield {
+            "type": "tool_result",
+            "data": {"name": "upsert_preference", "result": {"ok": True}},
+        }
+        induced_note = (
+            "\n\n**Preference saved:** `min_cpu_mhz = 2400`.  "
+            "Future proposals will respect this floor automatically."
+        )
+
+    yield {
+        "type": "final",
+        "data": (
+            "Decisions recorded.  "
+            "Approved IPCs are queued for right-sizing."
+            + induced_note
+        ),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Route to stub or real backend
+# ---------------------------------------------------------------------------
+
+def _build_graph(thread_id: str):
+    if _STUB_MODE:
+        return _stub_build_graph(thread_id)
+    return build_graph(thread_id)
+
+
+def _stream_chat(graph, user_text: str, thread_id: str) -> Generator[dict, None, None]:
+    if _STUB_MODE:
+        return _stub_stream_chat(graph, user_text, thread_id)
+    return stream_chat(graph, user_text, thread_id)
+
+
+def _resume_chat(graph, user_text: str, thread_id: str) -> Generator[dict, None, None]:
+    if _STUB_MODE:
+        return _stub_resume_chat(graph, user_text, thread_id)
+    return resume_chat(graph, user_text, thread_id)
+
+
+# ---------------------------------------------------------------------------
+# Session state initialisation (idempotent — called on every render)
+# ---------------------------------------------------------------------------
+
+_SUGGESTION_CHIPS = [
+    "What should I look at first?",
+    "Recommend right-sizing for factory 3",
+    "Show me the most overloaded IPCs",
+    "What preferences have I saved?",
+]
+
+# Status values drive the sidebar indicator
+_STATUS_READY = "ready"
+_STATUS_WAITING = "waiting_approval"
+_STATUS_ERROR = "error"
+
+
+def _init_session() -> None:
+    """Initialise all required session_state keys exactly once per browser session."""
+    if "thread_id" not in st.session_state:
+        st.session_state["thread_id"] = str(uuid.uuid4())
+    if "operator_id" not in st.session_state:
+        st.session_state["operator_id"] = "default"
+    if "graph" not in st.session_state:
+        # why: build_graph is called once per thread; we store the handle so
+        # every turn reuses the same LangGraph compiled graph + config.
+        graph, config = _build_graph(st.session_state["thread_id"])
+        st.session_state["graph"] = graph
+        st.session_state["graph_config"] = config
+    if "messages" not in st.session_state:
+        # Each message: {"role": "user"|"assistant", "content": str,
+        #                "badges": list[str]|None}
+        st.session_state["messages"] = []
+    if "awaiting_approval" not in st.session_state:
+        # why: gates whether the next submit goes via resume_chat (HITL) or stream_chat
+        st.session_state["awaiting_approval"] = False
+    if "status" not in st.session_state:
+        st.session_state["status"] = _STATUS_READY
+    if "pending_input" not in st.session_state:
+        # why: suggestion chips write here; chat_input reads it as value
+        st.session_state["pending_input"] = ""
+    if "last_error" not in st.session_state:
+        st.session_state["last_error"] = None
+
+
+def _reset_conversation() -> None:
+    """Start a brand-new thread — clears history and generates a fresh thread_id."""
+    new_tid = str(uuid.uuid4())
+    graph, config = _build_graph(new_tid)
+    st.session_state["thread_id"] = new_tid
+    st.session_state["graph"] = graph
+    st.session_state["graph_config"] = config
+    st.session_state["messages"] = []
+    st.session_state["awaiting_approval"] = False
+    st.session_state["status"] = _STATUS_READY
+    st.session_state["pending_input"] = ""
+    st.session_state["last_error"] = None
+
+
+# ---------------------------------------------------------------------------
+# HITL proposal card renderer
+# ---------------------------------------------------------------------------
+
+def _render_hitl_card(interrupt_data: dict) -> None:
+    """Render the HITL interrupt payload as a structured card inside a chat bubble.
+
+    interrupt_data shape (from event["data"]):
+        {
+          "summary": str,
+          "proposals": [
+            {
+              "ipc_id": str, "factory": int, "action": str,
+              "from_cpu_mhz": int, "to_cpu_mhz": int|None,
+              "reason": str, "headroom_pct_at_target": float|None
+            },
+            ...
+          ]
+        }
+    """
+    summary = interrupt_data.get("summary", "Proposals ready for review.")
+    proposals = interrupt_data.get("proposals", [])
+
+    st.markdown(f"**{summary}**")
+    st.caption("Review the proposals below and reply in the chat to approve, reject, or adjust.")
+
+    for i, p in enumerate(proposals, start=1):
+        action_label = p.get("action", "action").upper()
+        ipc_id = p.get("ipc_id", "—")
+        factory = p.get("factory", "—")
+        from_mhz = p.get("from_cpu_mhz", "—")
+        to_mhz = p.get("to_cpu_mhz", "—")
+        reason = p.get("reason", "—")
+        headroom = p.get("headroom_pct_at_target")
+
+        with st.expander(f"#{i} · {ipc_id} · {action_label}", expanded=True):
+            col_a, col_b = st.columns(2)
+            with col_a:
+                st.metric("IPC", ipc_id)
+                st.metric("Factory", f"Factory {factory}")
+                st.metric("Action", action_label)
+            with col_b:
+                st.metric("Current CPU", f"{from_mhz:,} MHz" if isinstance(from_mhz, int) else str(from_mhz))
+                if to_mhz is not None:
+                    st.metric(
+                        "Proposed CPU",
+                        f"{to_mhz:,} MHz" if isinstance(to_mhz, int) else str(to_mhz),
+                        delta=f"-{from_mhz - to_mhz:,} MHz" if isinstance(from_mhz, int) and isinstance(to_mhz, int) else None,
+                        delta_color="inverse",
+                    )
+                if headroom is not None:
+                    st.metric("Peak headroom at target", f"{headroom:.0f}%")
+            st.caption(f"**Reason:** {reason}")
+
+    st.info(
+        "Reply with natural language, e.g.:\n"
+        '- *"Approve all"*\n'
+        '- *"Approve 1 and 2, reject 3"*\n'
+        '- *"Approve but never go below 2400 MHz"*\n'
+        '- *"Adjust #1 to 3200 MHz"*',
+        icon=":material/info:",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Event stream processor
+# ---------------------------------------------------------------------------
+
+def _process_event_stream(
+    events: Generator[dict, None, None],
+) -> tuple[str, list[str], dict | None]:
+    """Drain the event generator.
+
+    Returns:
+        final_text  — assembled assistant message (from "final" event or accumulated tokens)
+        badges      — list of inline indicator strings (tool calls, agent steps)
+        interrupt_data — the interrupt payload dict, or None if no interrupt occurred
+    """
+    final_text: str = ""
+    token_buf: list[str] = []
+    badges: list[str] = []
+    interrupt_data: dict | None = None
+
+    try:
+        for event in events:
+            etype = event.get("type")
+            edata = event.get("data")
+
+            if etype == "token":
+                token_buf.append(str(edata))
+
+            elif etype == "agent_step":
+                agent_name = edata.get("agent", "?") if isinstance(edata, dict) else str(edata)
+                # why: agent_step badges show in the assistant bubble so the operator
+                # sees which specialist is active — demo signal, not noise.
+                badges.append(f"agent:{agent_name}")
+
+            elif etype == "tool_call":
+                if isinstance(edata, dict):
+                    name = edata.get("name", "?")
+                    args = edata.get("args", {})
+                    # Build a compact, readable args string
+                    args_str = ", ".join(f"{k}={v}" for k, v in args.items()) if args else ""
+                    badge = f"tool:{name}({args_str})" if args_str else f"tool:{name}()"
+                    badges.append(badge)
+
+            elif etype == "tool_result":
+                # We don't show raw tool results as badges to avoid clutter,
+                # but a TODO could surface them in a collapsible debug panel.
+                pass  # TODO: expose in a debug expander if SHOW_DEBUG flag is set
+
+            elif etype == "interrupt":
+                interrupt_data = edata if isinstance(edata, dict) else {}
+
+            elif etype == "final":
+                final_text = str(edata) if edata else ""
+
+    except Exception as exc:  # noqa: BLE001
+        # Surface errors gracefully rather than blank-screening
+        final_text = f"_An error occurred while processing the agent response._"
+        badges.append("error:stream_error")
+        st.session_state["last_error"] = traceback.format_exc()
+        st.session_state["status"] = _STATUS_ERROR
+
+    # If only token events arrived (no "final"), stitch the buffer
+    if not final_text and token_buf:
+        final_text = "".join(token_buf)
+
+    return final_text, badges, interrupt_data
+
+
+# ---------------------------------------------------------------------------
+# Badge renderer (inline agent/tool indicators)
+# ---------------------------------------------------------------------------
+
+_AGENT_LABELS = {
+    "supervisor": "Supervisor",
+    "analyst": "Fleet Analyst",
+    "recommender": "Recommender",
+    "memory": "Memory",
+    "hitl": "HITL",
+}
+
+
+def _render_badges(badges: list[str]) -> None:
+    """Render compact inline indicators under an assistant message."""
+    if not badges:
+        return
+
+    parts: list[str] = []
+    for badge in badges:
+        if badge.startswith("agent:"):
+            agent = badge[len("agent:"):]
+            label = _AGENT_LABELS.get(agent, agent.title())
+            parts.append(f"`{label}`")
+        elif badge.startswith("tool:"):
+            tool_str = badge[len("tool:"):]
+            parts.append(f"tool `{tool_str}`")
+        elif badge.startswith("error:"):
+            parts.append(f"error `{badge[len('error:'):]}`")
+
+    if parts:
+        st.caption("  →  ".join(parts))
+
+
+# ---------------------------------------------------------------------------
+# Sidebar
+# ---------------------------------------------------------------------------
+
+def _render_sidebar() -> None:
+    with st.sidebar:
+        st.image(
+            "https://itility.nl/wp-content/uploads/2021/01/logo-itility.png",
+            width=140,
+        )
+        st.markdown("---")
+
+        # Status indicator
+        status = st.session_state.get("status", _STATUS_READY)
+        if status == _STATUS_READY:
+            st.success("Ready", icon=":material/check_circle:")
+        elif status == _STATUS_WAITING:
+            st.warning("Awaiting approval", icon=":material/pending:")
+        else:
+            st.error("Error — see chat", icon=":material/error:")
+
+        st.markdown("---")
+
+        # New conversation button
+        # why: generates a fresh thread_id, resets LangGraph state per §3 of the plan
+        if st.button("New conversation", use_container_width=True, type="primary"):
+            _reset_conversation()
+            st.rerun()
+
+        st.markdown("---")
+
+        # Debug / traceability info
+        thread_id = st.session_state.get("thread_id", "")
+        short_tid = thread_id[:8] + "…" if len(thread_id) > 8 else thread_id
+        st.caption(f"Thread: `{short_tid}`")
+        st.caption(f"Full ID: `{thread_id}`")
+
+        operator_id = st.session_state.get("operator_id", "default")
+        st.caption(f"Operator: `{operator_id}`")
+
+        if _STUB_MODE:
+            st.caption(":orange[Stub mode — backend not connected]")
+
+        # Show last error traceback in debug expander
+        last_error = st.session_state.get("last_error")
+        if last_error:
+            with st.expander("Last error (debug)", expanded=False):
+                st.code(last_error, language="python")
+
+
+# ---------------------------------------------------------------------------
+# Suggestion chips
+# ---------------------------------------------------------------------------
+
+def _render_suggestion_chips() -> None:
+    """Four quick-action buttons that pre-fill the chat input.
+
+    why: keeps the demo on rails — operator can click rather than type during
+    the 8-minute presentation slot (see PLAN-FINAL §12).
+    """
+    cols = st.columns(len(_SUGGESTION_CHIPS))
+    for col, chip_text in zip(cols, _SUGGESTION_CHIPS):
+        with col:
+            # Truncate long labels to keep buttons compact on desktop
+            label = chip_text if len(chip_text) <= 32 else chip_text[:30] + "…"
+            if st.button(label, use_container_width=True, key=f"chip_{chip_text}"):
+                st.session_state["pending_input"] = chip_text
+
+
+# ---------------------------------------------------------------------------
+# Chat history renderer
+# ---------------------------------------------------------------------------
+
+def _render_chat_history() -> None:
+    """Re-render all stored messages from session_state."""
+    for msg in st.session_state.get("messages", []):
+        role = msg.get("role", "assistant")
+        content = msg.get("content", "")
+        badges = msg.get("badges") or []
+        interrupt_data = msg.get("interrupt_data")
+
+        with st.chat_message(role):
+            if interrupt_data:
+                _render_hitl_card(interrupt_data)
+            else:
+                st.markdown(content)
+            if badges:
+                _render_badges(badges)
+
+
+# ---------------------------------------------------------------------------
+# Main message handler
+# ---------------------------------------------------------------------------
+
+def _handle_user_input(user_text: str) -> None:
+    """Process a user message: call the backend, update session state."""
+    thread_id = st.session_state["thread_id"]
+    graph = st.session_state["graph"]
+    awaiting = st.session_state.get("awaiting_approval", False)
+
+    # Store user message
+    st.session_state["messages"].append({"role": "user", "content": user_text})
+
+    # Pick the right backend call
+    # why: resume_chat feeds the reply back into a paused graph via Command(resume=...)
+    #      stream_chat starts a fresh turn
+    try:
+        if awaiting:
+            events = _resume_chat(graph, user_text, thread_id)
+        else:
+            events = _stream_chat(graph, user_text, thread_id)
+
+        final_text, badges, interrupt_data = _process_event_stream(events)
+
+    except Exception as exc:  # noqa: BLE001
+        st.session_state["last_error"] = traceback.format_exc()
+        st.session_state["status"] = _STATUS_ERROR
+        st.error(f"Agent error: {exc}\n\nSee sidebar for full traceback.")
+        return
+
+    if interrupt_data is not None:
+        # HITL pause — store the interrupt payload so the chat re-renders it
+        # as a structured card on next rerun.
+        st.session_state["messages"].append(
+            {
+                "role": "assistant",
+                "content": "",
+                "badges": badges,
+                "interrupt_data": interrupt_data,
+            }
+        )
+        st.session_state["awaiting_approval"] = True
+        st.session_state["status"] = _STATUS_WAITING
+    else:
+        # Normal turn complete
+        content = final_text or "_No response from agents._"
+        st.session_state["messages"].append(
+            {"role": "assistant", "content": content, "badges": badges}
+        )
+        st.session_state["awaiting_approval"] = False
+        st.session_state["status"] = _STATUS_READY
+
+
+# ---------------------------------------------------------------------------
+# App entry point
+# ---------------------------------------------------------------------------
+
+def main() -> None:
+    _init_session()
+
+    # ---- Page header ----
+    st.title("Itility — Smart Factory Operations Center")
+    st.caption(
+        "Right-size your IPC fleet through chat with the AI ops team.  "
+        "Data: 4,261 IPCs · 5 factories · May–Jun 2021."
+    )
+
+    st.markdown("---")
+
+    # ---- Sidebar ----
+    _render_sidebar()
+
+    # ---- Chat history ----
+    _render_chat_history()
+
+    # ---- Suggestion chips ----
+    # why: rendered above the chat_input per the layout spec in PLAN-FINAL §12
+    _render_suggestion_chips()
+
+    # ---- Chat input ----
+    # why: st.chat_input has no value= parameter in Streamlit 1.57.
+    # Chip clicks write to session_state["pending_input"] and trigger a rerun.
+    # On the NEXT render, if pending_input is non-empty we submit it as if the
+    # operator had typed it — giving instant chip-to-turn behaviour.
+
+    pending = st.session_state.get("pending_input", "")
+
+    # If a chip was just clicked (pending is set) we skip rendering the normal
+    # chat_input widget and fire the pending text immediately.
+    if pending:
+        # Show a visible indicator that the chip text is being sent
+        st.info(f"Sending: _{pending}_")
+        # Clear pending BEFORE the backend call to prevent double-fire on error
+        st.session_state["pending_input"] = ""
+        _handle_user_input(pending)
+        st.rerun()
+    else:
+        user_text: str | None = st.chat_input(
+            placeholder="Ask the agents…  (e.g. 'Recommend right-sizing for factory 3')",
+            key="chat_input_widget",
+        )
+        if user_text:
+            _handle_user_input(user_text)
+            st.rerun()
+
+
+if __name__ == "__main__":
+    main()

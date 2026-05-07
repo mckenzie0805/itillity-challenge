@@ -516,22 +516,29 @@ def _render_hitl_card(interrupt_data: dict) -> None:
         headroom = p.get("headroom_pct_at_target")
 
         with st.expander(f"#{i} · {ipc_id} · {action_label}", expanded=True):
-            col_a, col_b = st.columns(2)
-            with col_a:
-                st.metric("IPC", ipc_id)
-                st.metric("Factory", f"Factory {factory}")
-                st.metric("Action", action_label)
-            with col_b:
-                st.metric("Current CPU", f"{from_mhz:,} MHz" if isinstance(from_mhz, int) else str(from_mhz))
-                if to_mhz is not None:
-                    st.metric(
-                        "Proposed CPU",
-                        f"{to_mhz:,} MHz" if isinstance(to_mhz, int) else str(to_mhz),
-                        delta=f"-{from_mhz - to_mhz:,} MHz" if isinstance(from_mhz, int) and isinstance(to_mhz, int) else None,
-                        delta_color="inverse",
-                    )
-                if headroom is not None:
-                    st.metric("Peak headroom at target", f"{headroom:.0f}%")
+            from_str = f"{from_mhz:,} MHz" if isinstance(from_mhz, int) else str(from_mhz)
+            to_str = f"{to_mhz:,} MHz" if isinstance(to_mhz, int) else str(to_mhz) if to_mhz is not None else "—"
+            delta_str = ""
+            if isinstance(from_mhz, int) and isinstance(to_mhz, int):
+                delta_str = f"  ↓ {from_mhz - to_mhz:,} MHz reclaimed"
+            headroom_str = f"{headroom:.0f}%" if headroom is not None else "—"
+
+            # why: compact 2-col grid using markdown — st.metric renders huge
+            # headers that dominate the chat column. This sizing matches the
+            # rest of the app's typography.
+            st.markdown(
+                f"""
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem 1.25rem;font-size:0.92rem;line-height:1.4;margin-bottom:0.4rem;">
+  <div><span style="color:#6B7A8D;">IPC</span><br><strong>{ipc_id}</strong></div>
+  <div><span style="color:#6B7A8D;">Current CPU</span><br><strong>{from_str}</strong></div>
+  <div><span style="color:#6B7A8D;">Factory</span><br><strong>Factory {factory}</strong></div>
+  <div><span style="color:#6B7A8D;">Proposed CPU</span><br><strong>{to_str}</strong><span style="color:#3DB1B0;font-size:0.85rem;">{delta_str}</span></div>
+  <div><span style="color:#6B7A8D;">Action</span><br><strong>{action_label}</strong></div>
+  <div><span style="color:#6B7A8D;">Peak headroom at target</span><br><strong>{headroom_str}</strong></div>
+</div>
+""",
+                unsafe_allow_html=True,
+            )
             st.caption(f"**Reason:** {reason}")
 
     st.info(

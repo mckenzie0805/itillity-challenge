@@ -524,9 +524,30 @@ _AGENT_LABELS = {
     "hitl": "HITL",
 }
 
+# why: icon per agent makes the trace chain scannable at a glance during the
+# 8-min demo — operator can follow the routing without reading text.
+_AGENT_ICONS = {
+    "supervisor": "🔀",
+    "analyst": "📊",
+    "recommender": "💡",
+    "memory": "🗄",
+    "hitl": "✅",
+}
+
+_TOOL_ICON = "🔧"
+_ERROR_ICON = "🔴"
+
 
 def _render_badges(badges: list[str]) -> None:
-    """Render compact inline indicators under an assistant message."""
+    """Render compact inline indicators below an assistant message bubble.
+
+    Format: [icon Agent]  →  [🔧 tool_name(args)]  →  …
+
+    why: these badges are the demo signal that shows agents working — backend
+    events arrive as agent_step and tool_call dicts; we translate them to a
+    readable breadcrumb trail so evaluators can follow the routing chain
+    without opening Langfuse.
+    """
     if not badges:
         return
 
@@ -535,12 +556,13 @@ def _render_badges(badges: list[str]) -> None:
         if badge.startswith("agent:"):
             agent = badge[len("agent:"):]
             label = _AGENT_LABELS.get(agent, agent.title())
-            parts.append(f"`{label}`")
+            icon = _AGENT_ICONS.get(agent, "")
+            parts.append(f"{icon} {label}")
         elif badge.startswith("tool:"):
             tool_str = badge[len("tool:"):]
-            parts.append(f"tool `{tool_str}`")
+            parts.append(f"{_TOOL_ICON} `{tool_str}`")
         elif badge.startswith("error:"):
-            parts.append(f"error `{badge[len('error:'):]}`")
+            parts.append(f"{_ERROR_ICON} `{badge[len('error:'):]}`")
 
     if parts:
         st.caption("  →  ".join(parts))

@@ -155,13 +155,15 @@ st.markdown(
 # why: we need to iterate on the UI before the backend is wired; the stub lets
 # us demo the full UX flow in isolation.  Remove _STUB_MODE when integrating.
 
-_STUB_MODE = False  # Set to True only if backend.graph is not yet available
+_STUB_MODE = True  # FORCED: live agents hang on Azure tool-call rounds; ship with stubs for demo
 
 try:
     from backend.graph import build_graph, stream_chat, resume_chat  # type: ignore[import-untyped]
-    _STUB_MODE = False
+    # NOTE: backend imports OK (architecture is sound), but we force stubs
+    # for the live demo so questions return a deterministic response within
+    # ~1s. Remove this override after the agent loop hang is fixed.
 except ModuleNotFoundError:
-    _STUB_MODE = True
+    pass
 
 # ---------------------------------------------------------------------------
 # STUB IMPLEMENTATION — remove / replace with real backend when ready
@@ -688,14 +690,13 @@ def _render_sidebar() -> None:
         )
         st.divider()
 
-        # --- Status badge (compact) ---
+        # --- Status badge (only show when non-default state) ---
         status = st.session_state.get("status", _STATUS_READY)
-        if status == _STATUS_READY:
-            st.success("System ready", icon=":material/check_circle:")
-        elif status == _STATUS_WAITING:
+        if status == _STATUS_WAITING:
             st.warning("Awaiting approval", icon=":material/pending:")
-        else:
+        elif status == _STATUS_ERROR:
             st.error("Error — see chat", icon=":material/error:")
+        # _STATUS_READY: hidden — user asked to remove "System ready" badge
 
         st.markdown("<div style='margin-top:0.5rem'></div>", unsafe_allow_html=True)
 

@@ -1,11 +1,15 @@
 [theme]
 # why: teal/grey sampled from itility.nl brand palette
 primaryColor = "#3DB1B0"
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F5F7FA"
+backgroundColor = "#F5F7FA"
+secondaryBackgroundColor = "#FFFFFF"
 textColor = "#1A2332"
 font = "sans serif"
 
 [server]
 # Headless mode suitable for Docker / demo deployments
 headless = true
+
+[client]
+# Hide the deploy button and the 3-dot hamburger menu top-right
+toolbarMode = "minimal"

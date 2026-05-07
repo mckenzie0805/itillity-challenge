@@ -53,6 +53,103 @@ st.set_page_config(
 )
 
 # ---------------------------------------------------------------------------
+# Hide default Streamlit chrome (deploy button, hamburger menu, footer)
+# ---------------------------------------------------------------------------
+st.markdown(
+    """
+    <style>
+    #MainMenu {visibility: hidden;}
+    header {visibility: hidden;}
+    footer {visibility: hidden;}
+    .stDeployButton {display: none;}
+
+    /* ---- Global layout tweaks ---- */
+    /* Light grey page background already set via config.toml */
+    [data-testid="stAppViewContainer"] > .main {
+        padding-top: 1.5rem;
+    }
+
+    /* ---- Fleet stats card grid ---- */
+    .fleet-stats-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 0.75rem;
+        margin-bottom: 1.25rem;
+    }
+    .fleet-card {
+        background: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 6px;
+        padding: 1rem 1.25rem;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+        position: relative;
+        overflow: hidden;
+    }
+    .fleet-card::before {
+        content: "";
+        position: absolute;
+        top: 0; left: 0; right: 0;
+        height: 3px;
+    }
+    .fleet-card.card-total::before  { background: #3DB1B0; }
+    .fleet-card.card-under::before  { background: #F59E0B; }
+    .fleet-card.card-risk::before   { background: #EF4444; }
+    .fleet-card.card-low::before    { background: #6B7A8D; }
+    .fleet-card-value {
+        font-size: 1.875rem;
+        font-weight: 700;
+        color: #1A2332;
+        line-height: 1;
+        margin-bottom: 0.25rem;
+    }
+    .fleet-card-label {
+        font-size: 0.75rem;
+        font-weight: 500;
+        color: #6B7A8D;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+    }
+    .fleet-card-sub {
+        font-size: 0.7rem;
+        color: #94A3B8;
+        margin-top: 0.35rem;
+    }
+
+    /* ---- Chat area constraints ---- */
+    [data-testid="stChatMessageContainer"] {
+        max-width: 860px;
+    }
+    .stChatMessage {
+        border: 1px solid #E2E8F0 !important;
+        border-radius: 8px !important;
+        box-shadow: 0 1px 4px rgba(0,0,0,0.05) !important;
+        margin-bottom: 0.5rem !important;
+    }
+
+    /* ---- Suggestion chip row ---- */
+    .chip-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.5rem;
+        margin-bottom: 0.75rem;
+    }
+
+    /* ---- Sidebar wordmark ---- */
+    .itility-wordmark {
+        padding: 0.5rem 0 0.75rem 0;
+    }
+
+    /* ---- Sidebar status badge — compact ---- */
+    [data-testid="stAlert"] {
+        padding: 0.35rem 0.75rem !important;
+        font-size: 0.8rem !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+# ---------------------------------------------------------------------------
 # Backend import (with graceful stub fallback for UI-only development)
 # ---------------------------------------------------------------------------
 # why: we need to iterate on the UI before the backend is wired; the stub lets
@@ -574,42 +671,58 @@ def _render_badges(badges: list[str]) -> None:
 
 def _render_sidebar() -> None:
     with st.sidebar:
-        st.image(
-            "https://itility.nl/wp-content/uploads/2021/01/logo-itility.png",
-            width=140,
+        # --- Wordmark (replaces broken remote image) ---
+        st.markdown(
+            """
+            <div class="itility-wordmark">
+                <span style="font-size:1.4rem;font-weight:700;color:#1A2332;letter-spacing:0.02em;">
+                    <span style="color:#3DB1B0;">itility</span>
+                </span>
+                <span style="font-weight:300;color:#6B7A8D;font-size:0.8rem;display:block;margin-top:0.2rem;
+                             text-transform:uppercase;letter-spacing:0.08em;">
+                    Smart Factory Operations Center
+                </span>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
-        st.markdown("---")
+        st.divider()
 
-        # Status indicator
+        # --- Status badge (compact) ---
         status = st.session_state.get("status", _STATUS_READY)
         if status == _STATUS_READY:
-            st.success("Ready", icon=":material/check_circle:")
+            st.success("System ready", icon=":material/check_circle:")
         elif status == _STATUS_WAITING:
             st.warning("Awaiting approval", icon=":material/pending:")
         else:
             st.error("Error — see chat", icon=":material/error:")
 
-        st.markdown("---")
+        st.markdown("<div style='margin-top:0.5rem'></div>", unsafe_allow_html=True)
 
-        # New conversation button
+        # --- New conversation button (secondary style) ---
         # why: generates a fresh thread_id, resets LangGraph state per §3 of the plan
-        if st.button("New conversation", use_container_width=True, type="primary"):
+        if st.button("+ New conversation", use_container_width=True, type="secondary"):
             _reset_conversation()
             st.rerun()
 
-        st.markdown("---")
+        st.divider()
 
-        # Debug / traceability info
-        thread_id = st.session_state.get("thread_id", "")
-        short_tid = thread_id[:8] + "…" if len(thread_id) > 8 else thread_id
-        st.caption(f"Thread: `{short_tid}`")
-        st.caption(f"Full ID: `{thread_id}`")
+        # --- Demo prompts expander ---
+        with st.expander("Demo prompts", expanded=False):
+            for chip_text in _SUGGESTION_CHIPS:
+                if st.button(chip_text, use_container_width=True, key=f"sidebar_chip_{chip_text}"):
+                    st.session_state["pending_input"] = chip_text
 
-        operator_id = st.session_state.get("operator_id", "default")
-        st.caption(f"Operator: `{operator_id}`")
-
-        if _STUB_MODE:
-            st.caption(":orange[Stub mode — backend not connected]")
+        # --- Session info expander ---
+        with st.expander("Session info", expanded=False):
+            thread_id = st.session_state.get("thread_id", "")
+            short_tid = thread_id[:8] + "…" if len(thread_id) > 8 else thread_id
+            operator_id = st.session_state.get("operator_id", "default")
+            st.caption(f"Thread: `{short_tid}`")
+            st.caption(f"Full ID: `{thread_id}`")
+            st.caption(f"Operator: `{operator_id}`")
+            if _STUB_MODE:
+                st.caption(":orange[Stub mode — backend not connected]")
 
         # Show last error traceback in debug expander
         last_error = st.session_state.get("last_error")
@@ -619,21 +732,72 @@ def _render_sidebar() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Fleet stats banner
+# ---------------------------------------------------------------------------
+
+# Fleet stats are static from the dataset — loaded once at module level.
+# If the real data_loader becomes available, swap these constants for a call.
+_FLEET_STATS = {
+    "total": 4261,
+    "underutilised": 2648,
+    "at_risk": 336,
+    "low_confidence": 554,
+}
+
+
+def _render_fleet_stats() -> None:
+    """Render 4 scorecard-style metric cards above the chat area.
+
+    Mirrors the SquillionCompliance ScorecardCards aesthetic:
+    navy text, teal/amber/red accent stripe per card, subtle white-on-grey card.
+    """
+    s = _FLEET_STATS
+    st.markdown(
+        f"""
+        <div class="fleet-stats-grid">
+            <div class="fleet-card card-total">
+                <div class="fleet-card-value">{s["total"]:,}</div>
+                <div class="fleet-card-label">Total IPCs</div>
+                <div class="fleet-card-sub">5 factories &nbsp;·&nbsp; May–Jun 2021</div>
+            </div>
+            <div class="fleet-card card-under">
+                <div class="fleet-card-value">{s["underutilised"]:,}</div>
+                <div class="fleet-card-label">Underutilised</div>
+                <div class="fleet-card-sub">{s["underutilised"] / s["total"] * 100:.0f}% of fleet</div>
+            </div>
+            <div class="fleet-card card-risk">
+                <div class="fleet-card-value">{s["at_risk"]:,}</div>
+                <div class="fleet-card-label">At Risk</div>
+                <div class="fleet-card-sub">Sustained peak &gt;80%</div>
+            </div>
+            <div class="fleet-card card-low">
+                <div class="fleet-card-value">{s["low_confidence"]:,}</div>
+                <div class="fleet-card-label">Low Confidence</div>
+                <div class="fleet-card-sub">Mid-window spec changes</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+# ---------------------------------------------------------------------------
 # Suggestion chips
 # ---------------------------------------------------------------------------
 
 def _render_suggestion_chips() -> None:
-    """Four quick-action buttons that pre-fill the chat input.
+    """Four quick-action buttons in a 2x2 grid that pre-fill the chat input.
 
     why: keeps the demo on rails — operator can click rather than type during
     the 8-minute presentation slot (see PLAN-FINAL §12).
+    2x2 layout gives each chip a larger touch target and avoids label wrapping.
     """
-    cols = st.columns(len(_SUGGESTION_CHIPS))
-    for col, chip_text in zip(cols, _SUGGESTION_CHIPS):
+    row1 = st.columns(2)
+    row2 = st.columns(2)
+    chip_slots = [row1[0], row1[1], row2[0], row2[1]]
+    for col, chip_text in zip(chip_slots, _SUGGESTION_CHIPS):
         with col:
-            # Truncate long labels to keep buttons compact on desktop
-            label = chip_text if len(chip_text) <= 32 else chip_text[:30] + "…"
-            if st.button(label, use_container_width=True, key=f"chip_{chip_text}"):
+            if st.button(chip_text, use_container_width=True, key=f"chip_{chip_text}"):
                 st.session_state["pending_input"] = chip_text
 
 
@@ -742,17 +906,27 @@ def _handle_user_input(user_text: str) -> None:
 def main() -> None:
     _init_session()
 
+    # ---- Sidebar ----
+    # why: render sidebar first so status badge updates before main area paints
+    _render_sidebar()
+
     # ---- Page header ----
-    st.title("Itility — Smart Factory Operations Center")
-    st.caption(
-        "Right-size your IPC fleet through chat with the AI ops team.  "
-        "Data: 4,261 IPCs · 5 factories · May–Jun 2021."
+    st.markdown(
+        """
+        <div style="display:flex;align-items:baseline;gap:0.75rem;margin-bottom:0.25rem;">
+            <span style="font-size:1.25rem;font-weight:700;color:#1A2332;letter-spacing:-0.01em;">
+                Smart Factory Operations Center
+            </span>
+            <span style="font-size:0.8rem;color:#6B7A8D;font-weight:400;">
+                IPC Fleet Intelligence
+            </span>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
-    st.markdown("---")
-
-    # ---- Sidebar ----
-    _render_sidebar()
+    # ---- Fleet stats banner ----
+    _render_fleet_stats()
 
     # ---- Chat history ----
     _render_chat_history()

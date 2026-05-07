@@ -1,0 +1,196 @@
+<mxfile host="app.diagrams.net" modified="2026-05-07T12:00:00.000Z" agent="ItilityChallenge" version="24.0.0" type="device">
+  <diagram name="Architecture" id="ArchDiagram">
+    <mxGraphModel dx="1500" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1400" pageHeight="950" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- ── Title ─────────────────────────────────────── -->
+        <mxCell id="title" value="Itility — Smart Factory Operations Center&#10;Multi-agent fleet right-sizing system  ·  4 agents · in-process Streamlit · Langfuse Cloud" style="text;html=1;align=center;verticalAlign=middle;fontSize=16;fontStyle=1;fillColor=none;strokeColor=none;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1200" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- ── Operator + Streamlit ──────────────────────── -->
+        <mxCell id="user" value="Operator&#10;(Streamlit chat — port 8501)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="100" y="90" width="240" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="inproc_label" value="in-process call:&#10;graph.invoke(message, config)" style="text;html=1;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=10;fontStyle=2;fontColor=#444;" vertex="1" parent="1">
+          <mxGeometry x="380" y="100" width="240" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- ── Supervisor ─────────────────────────────────── -->
+        <mxCell id="supervisor" value="Supervisor agent&#10;routing · HITL gate · final reply&#10;(no tools — pure routing)" style="hexagon;perimeter=hexagonPerimeter2;whiteSpace=wrap;html=1;fixedSize=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="600" y="80" width="280" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- ── 3 specialist agents ────────────────────────── -->
+        <mxCell id="memory" value="Memory / Learning agent&#10;tools:&#10;• recall_operator_preferences&#10;• recall_decisions&#10;• record_decision&#10;• upsert_preference&#10;runs BEFORE Recommender (recall)&#10;runs AFTER HITL (persist + induce)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;align=left;spacingLeft=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="80" y="240" width="280" height="170" as="geometry" />
+        </mxCell>
+
+        <mxCell id="analyst" value="Fleet Analyst agent&#10;tools:&#10;• load_fleet_snapshot&#10;• query_ipc_metrics&#10;• segment_fleet&#10;• top_underutilized&#10;• top_at_risk&#10;• flag_data_quality_issues&#10;• factory_summary" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;align=left;spacingLeft=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="400" y="240" width="280" height="170" as="geometry" />
+        </mxCell>
+
+        <mxCell id="recommender" value="Recommender agent&#10;tools:&#10;• calculate_rightsizing&#10;  (safe-flag w/ 20% peak headroom)&#10;• estimate_fleet_savings (MHz, not €)&#10;eligibility:&#10;• proposes only on UNDERUTILIZED&#10;• max 5 proposals per turn&#10;• applies operator prefs as filters" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;align=left;spacingLeft=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="720" y="240" width="280" height="170" as="geometry" />
+        </mxCell>
+
+        <!-- ── HITL approval node (NOT an agent) ────────────── -->
+        <mxCell id="hitl" value="HITL approval node&#10;(NOT an LLM agent)&#10;• interrupt() — pauses graph&#10;• on resume: with_structured_output(HITLResolution)&#10;  parses items + induces preference rule" style="shape=stop;perimeter=ellipsePerimeter;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=11;fontStyle=1;align=center;" vertex="1" parent="1">
+          <mxGeometry x="380" y="450" width="380" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- ── Data layer ─────────────────────────────────── -->
+        <mxCell id="pandas_df" value="pandas DataFrame&#10;(loaded once at startup,&#10;cached for process lifetime)&#10;source: data/ipc_data.csv&#10;220k rows · 4,261 IPCs · 5 factories" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="400" y="600" width="280" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="classification" value="classification.py&#10;(canonical rules · single source of truth)&#10;5 buckets:&#10;UNDERUTILIZED · BALANCED · AT_RISK · WATCH&#10;LOW_CONFIDENCE (catches ~447 mid-window CPU swaps)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fafafa;strokeColor=#666;fontSize=10;dashed=0;" vertex="1" parent="1">
+          <mxGeometry x="700" y="600" width="320" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- ── Long-term memory ─────────────────────────────── -->
+        <mxCell id="db" value="SQLite operations.db&#10;(long-term memory)&#10;• decisions&#10;• preferences (closed taxonomy: 5 rules)&#10;• fleet_snapshots" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="80" y="600" width="280" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- ── Short-term memory ────────────────────────────── -->
+        <mxCell id="checkpointer" value="LangGraph SqliteSaver&#10;langgraph_state.db&#10;(short-term · per thread_id)&#10;survives backend restarts" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="940" y="80" width="240" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- ── Langfuse Cloud ─────────────────────────────── -->
+        <mxCell id="langfuse" value="Langfuse Cloud&#10;cloud.langfuse.com&#10;(observability — every agent / tool / LLM call traced)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f0f7ff;strokeColor=#3399cc;dashed=1;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1040" y="280" width="260" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- ── LLM Factory ─────────────────────────────────── -->
+        <mxCell id="llm" value="Azure OpenAI gpt-4.1&#10;deployment: group2-gpt-4.1&#10;api: 2024-12-01-preview&#10;via get_llm() factory" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fafafa;strokeColor=#999;fontSize=10;align=center;" vertex="1" parent="1">
+          <mxGeometry x="1040" y="420" width="260" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- ── EDGES (data flow — solid) ──────────────────────── -->
+        <mxCell id="e_user_sup" style="endArrow=classic;startArrow=classic;html=1;rounded=0;strokeColor=#333;strokeWidth=2;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="user" target="supervisor">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_sup_memory" value="route: load prefs (recall mode)" style="endArrow=classic;html=1;rounded=0;strokeColor=#333;exitX=0.1;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontSize=9;" edge="1" parent="1" source="supervisor" target="memory">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_sup_analyst" value="route: investigate" style="endArrow=classic;html=1;rounded=0;strokeColor=#333;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontSize=9;" edge="1" parent="1" source="supervisor" target="analyst">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_sup_reco" value="route: propose" style="endArrow=classic;html=1;rounded=0;strokeColor=#333;exitX=0.9;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontSize=9;" edge="1" parent="1" source="supervisor" target="recommender">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_reco_hitl" value="pending_proposals" style="endArrow=classic;html=1;rounded=0;strokeColor=#333;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.75;entryY=0;entryDx=0;entryDy=0;fontSize=10;fontStyle=1;" edge="1" parent="1" source="recommender" target="hitl">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_hitl_sup" value="Command(resume=reply)" style="endArrow=classic;html=1;rounded=0;strokeColor=#b85450;strokeWidth=2;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;fontSize=10;fontStyle=1;fontColor=#b85450;" edge="1" parent="1" source="hitl" target="supervisor">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="900" y="500" />
+              <mxPoint x="900" y="200" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="e_hitl_memory" value="route after resume:&#10;memory (persist mode)" style="endArrow=classic;html=1;rounded=0;strokeColor=#9673a6;strokeWidth=2;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;fontSize=10;fontStyle=1;fontColor=#9673a6;" edge="1" parent="1" source="hitl" target="memory">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="220" y="500" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- ── Agents → data layers (solid) ──────────────── -->
+        <mxCell id="e_analyst_pandas" style="endArrow=classic;html=1;rounded=0;strokeColor=#333;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="analyst" target="pandas_df">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_reco_pandas" style="endArrow=classic;html=1;rounded=0;strokeColor=#333;exitX=0;exitY=1;exitDx=0;exitDy=0;entryX=0.85;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="recommender" target="pandas_df">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_pandas_class" value="all bucketing via" style="endArrow=classic;html=1;rounded=0;strokeColor=#666;dashed=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontSize=10;fontColor=#666;" edge="1" parent="1" source="pandas_df" target="classification">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_memory_db" style="endArrow=classic;html=1;rounded=0;strokeColor=#9673a6;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="memory" target="db">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ── Short-term memory link to Supervisor ──────── -->
+        <mxCell id="e_sup_check" value="checkpoint per&#10;thread_id" style="endArrow=classic;html=1;rounded=0;strokeColor=#9673a6;dashed=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontSize=9;fontColor=#9673a6;" edge="1" parent="1" source="supervisor" target="checkpointer">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ── Trace edges to Langfuse Cloud ──────────────── -->
+        <mxCell id="e_trace_sup" value="trace" style="endArrow=classic;html=1;rounded=0;strokeColor=#3399cc;dashed=1;exitX=1;exitY=0.7;exitDx=0;exitDy=0;entryX=0;entryY=0.2;entryDx=0;entryDy=0;fontSize=9;fontColor=#3399cc;" edge="1" parent="1" source="supervisor" target="langfuse">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_trace_analyst" style="endArrow=classic;html=1;rounded=0;strokeColor=#3399cc;dashed=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="analyst" target="langfuse">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_trace_reco" style="endArrow=classic;html=1;rounded=0;strokeColor=#3399cc;dashed=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="recommender" target="langfuse">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e_trace_memory" style="endArrow=classic;html=1;rounded=0;strokeColor=#3399cc;dashed=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.8;entryDx=0;entryDy=0;" edge="1" parent="1" source="memory" target="langfuse">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1020" y="320" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="e_trace_hitl" style="endArrow=classic;html=1;rounded=0;strokeColor=#3399cc;dashed=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="hitl" target="langfuse">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ── LLM connection (single deployment) ────────── -->
+        <mxCell id="e_llm_sup" style="endArrow=none;html=1;rounded=0;strokeColor=#999;dashed=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="llm" target="recommender">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ── Legend ──────────────────────────────────── -->
+        <mxCell id="legend_bg" value="Legend" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fafafa;strokeColor=#cccccc;verticalAlign=top;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1040" y="540" width="320" height="220" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_solid" value="solid arrow → control / data flow" style="text;html=1;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1060" y="570" width="280" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_blue" value="dashed blue → Langfuse trace span" style="text;html=1;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=10;fontColor=#3399cc;" vertex="1" parent="1">
+          <mxGeometry x="1060" y="595" width="280" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_purple" value="dashed purple → memory I/O" style="text;html=1;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=10;fontColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="1060" y="620" width="280" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_red" value="red double-arrow → HITL pause/resume" style="text;html=1;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=10;fontColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="1060" y="645" width="280" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_hex" value="hexagon = Supervisor (router only)" style="text;html=1;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1060" y="670" width="280" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_round" value="rounded box = agent" style="text;html=1;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1060" y="695" width="280" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_cyl" value="cylinder = data store (file/SQLite)" style="text;html=1;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1060" y="720" width="280" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="lg_dashed_box" value="dashed border = external service" style="text;html=1;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1060" y="745" width="280" height="20" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -641,7 +641,23 @@ def _render_chat_history() -> None:
 # ---------------------------------------------------------------------------
 
 def _handle_user_input(user_text: str) -> None:
-    """Process a user message: call the backend, update session state."""
+    """Process a user message: call the backend, update session state.
+
+    HITL flow (see PLAN-FINAL §7):
+    ┌────────────────────────────────────────────────────────────────┐
+    │ Turn N (normal): stream_chat → events → "final" event          │
+    │   awaiting_approval remains False                              │
+    │                                                                │
+    │ Turn N+1 (HITL arrives): stream_chat → events → "interrupt"    │
+    │   awaiting_approval set True                                   │
+    │   interrupt_data stored in messages as structured card         │
+    │   sidebar status → "Awaiting approval"                         │
+    │                                                                │
+    │ Turn N+2 (operator reply): resume_chat → events → "final"      │
+    │   LangGraph Command(resume=user_text) feeds the paused graph   │
+    │   awaiting_approval reset to False                             │
+    └────────────────────────────────────────────────────────────────┘
+    """
     thread_id = st.session_state["thread_id"]
     graph = st.session_state["graph"]
     awaiting = st.session_state.get("awaiting_approval", False)
@@ -654,6 +670,9 @@ def _handle_user_input(user_text: str) -> None:
     #      stream_chat starts a fresh turn
     try:
         if awaiting:
+            # why: this is the post-interrupt turn — the operator's reply (approve/
+            # reject/adjust) is forwarded to the HITL node via resume_chat which
+            # internally calls graph.invoke(Command(resume=user_text), config).
             events = _resume_chat(graph, user_text, thread_id)
         else:
             events = _stream_chat(graph, user_text, thread_id)
@@ -669,6 +688,9 @@ def _handle_user_input(user_text: str) -> None:
     if interrupt_data is not None:
         # HITL pause — store the interrupt payload so the chat re-renders it
         # as a structured card on next rerun.
+        # why: we persist interrupt_data in the message dict rather than a
+        # separate session key so the full history replays correctly on page
+        # refresh or after a New Conversation reset.
         st.session_state["messages"].append(
             {
                 "role": "assistant",
@@ -685,6 +707,8 @@ def _handle_user_input(user_text: str) -> None:
         st.session_state["messages"].append(
             {"role": "assistant", "content": content, "badges": badges}
         )
+        # why: reset awaiting_approval after a successful resume_chat turn so
+        # the next operator message goes to stream_chat again.
         st.session_state["awaiting_approval"] = False
         st.session_state["status"] = _STATUS_READY
 

@@ -1,0 +1,30 @@
+# Itility Challenge — Smart Factory Operations Center
+#
+# One-command demo:  cp .env.example .env && (fill in keys) && docker compose up
+#
+# Single service: Streamlit imports the LangGraph in-process. Long-term memory
+# lives in ./data/operations.db (SQLite, file-mounted as a volume).
+# Observability via Langfuse Cloud — set LANGFUSE_* keys in .env.
+
+services:
+  ops-center:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: itility/ops-center:dev
+    container_name: itility-ops-center
+    env_file:
+      - .env
+    ports:
+      - "8501:8501"
+    volumes:
+      # Mount data so operations.db / langgraph_state.db survive restarts and
+      # the IPC dataset is read from the host (no rebuild on data updates).
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8501/_stcore/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped

@@ -21,7 +21,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import interrupt
 
-from backend.agents.analyst import build_analyst_agent
+from backend.agents.analyst import run_analyst
 from backend.agents.memory import run_memory_persist, run_memory_recall
 from backend.agents.recommender import run_recommender
 from backend.agents.supervisor import route
@@ -41,13 +41,11 @@ def supervisor_node(state: GraphState) -> dict[str, Any]:
 # ── Analyst node ───────────────────────────────────────────────────────────
 
 def analyst_node(state: GraphState) -> dict[str, Any]:
-    """Run the Fleet Analyst react agent."""
-    agent = build_analyst_agent()
+    """Run the Fleet Analyst — bounded 3-round tool loop."""
     messages = state.get("messages", [])
 
-    result = agent.invoke({"messages": messages[-10:]})  # last 5 turns
-
-    new_messages = result.get("messages", [])
+    # Pass only the last few turns to keep context tight.
+    new_messages = run_analyst(messages[-10:])
     logger.info("Analyst node complete, produced %d messages", len(new_messages))
 
     return {

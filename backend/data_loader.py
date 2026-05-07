@@ -19,6 +19,7 @@ See docs/adr/0001-threshold-heuristic.md.
 from __future__ import annotations
 
 import logging
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +39,7 @@ logger = logging.getLogger(__name__)
 _raw_df: pd.DataFrame | None = None
 _stats_df: pd.DataFrame | None = None  # one row per IPC
 _ipc_stats_map: dict[str, IPCStats] | None = None  # ipc_id → IPCStats
+_load_lock = threading.Lock()  # prevents duplicate loads when tools run concurrently
 
 
 def _parse_cpu_mhz(value: Any) -> int:
@@ -67,40 +69,46 @@ def load_raw(path: str | None = None) -> pd.DataFrame:
     if _raw_df is not None:
         return _raw_df
 
-    csv_path = path or DATA_CSV_PATH
-    logger.info("Loading IPC CSV from %s", csv_path)
+    with _load_lock:
+        # Double-checked locking — re-check after acquiring the lock
+        if _raw_df is not None:
+            return _raw_df
 
-    df = pd.read_csv(
-        csv_path,
-        sep=";",
-        decimal=",",
-        # why: dayfirst=True handles dd/mm/yyyy format in the 'time' column
-        dayfirst=True,
-        parse_dates=["time"],
-    )
+        csv_path = path or DATA_CSV_PATH
+        logger.info("Loading IPC CSV from %s", csv_path)
 
-    # ── Normalise column names ────────────────────────────────────────────
-    df = df.rename(columns={"Data Factory": "factory"})
+        df = pd.read_csv(
+            csv_path,
+            sep=";",
+            decimal=",",
+            # why: dayfirst=True handles dd/mm/yyyy format in the 'time' column
+            dayfirst=True,
+            parse_dates=["time"],
+        )
 
-    # ── Parse CpuMHz ─────────────────────────────────────────────────────
-    # why: space-padded European thousands format must become an int before
-    # any arithmetic. Store as cpu_mhz_num to distinguish from raw column.
-    df["cpu_mhz_num"] = df["CpuMHz"].apply(_parse_cpu_mhz)
+        # ── Normalise column names ────────────────────────────────────────────
+        df = df.rename(columns={"Data Factory": "factory"})
 
-    # ── Derive utilisation ratios ─────────────────────────────────────────
-    # Clamp to [0, 1] — TurboBoost or measurement artefacts can push above 1.
-    # why: ADR 0001 notes p95(peak_util) > 100% is a known quirk; capping
-    # prevents rule misfires in the classifier.
-    df["util_avg"] = (df["AvgValue"] / df["cpu_mhz_num"]).clip(0.0, 1.0)
-    df["util_max"] = (df["MaxValue"] / df["cpu_mhz_num"]).clip(0.0, 1.0)
+        # ── Parse CpuMHz ─────────────────────────────────────────────────────
+        # why: space-padded European thousands format must become an int before
+        # any arithmetic. Store as cpu_mhz_num to distinguish from raw column.
+        df["cpu_mhz_num"] = df["CpuMHz"].apply(_parse_cpu_mhz)
 
-    logger.info(
-        "Raw CSV loaded: %d rows, %d IPCs, factories %s",
-        len(df),
-        df["IPC"].nunique(),
-        sorted(df["factory"].unique()),
-    )
-    _raw_df = df
+        # ── Derive utilisation ratios ─────────────────────────────────────────
+        # Clamp to [0, 1] — TurboBoost or measurement artefacts can push above 1.
+        # why: ADR 0001 notes p95(peak_util) > 100% is a known quirk; capping
+        # prevents rule misfires in the classifier.
+        df["util_avg"] = (df["AvgValue"] / df["cpu_mhz_num"]).clip(0.0, 1.0)
+        df["util_max"] = (df["MaxValue"] / df["cpu_mhz_num"]).clip(0.0, 1.0)
+
+        logger.info(
+            "Raw CSV loaded: %d rows, %d IPCs, factories %s",
+            len(df),
+            df["IPC"].nunique(),
+            sorted(df["factory"].unique()),
+        )
+        _raw_df = df
+
     return _raw_df
 
 
@@ -185,7 +193,11 @@ def _build_ipc_stats(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, IPCStats
 def get_stats_df() -> pd.DataFrame:
     """Return the per-IPC summary DataFrame (one row per IPC). Cached."""
     global _stats_df, _ipc_stats_map
-    if _stats_df is None:
+    if _stats_df is not None:
+        return _stats_df
+    with _load_lock:
+        if _stats_df is not None:
+            return _stats_df
         df = load_raw()
         _stats_df, _ipc_stats_map = _build_ipc_stats(df)
     return _stats_df
@@ -194,7 +206,11 @@ def get_stats_df() -> pd.DataFrame:
 def get_ipc_stats_map() -> dict[str, IPCStats]:
     """Return the ipc_id → IPCStats dict. Cached."""
     global _stats_df, _ipc_stats_map
-    if _ipc_stats_map is None:
+    if _ipc_stats_map is not None:
+        return _ipc_stats_map
+    with _load_lock:
+        if _ipc_stats_map is not None:
+            return _ipc_stats_map
         df = load_raw()
         _stats_df, _ipc_stats_map = _build_ipc_stats(df)
     return _ipc_stats_map

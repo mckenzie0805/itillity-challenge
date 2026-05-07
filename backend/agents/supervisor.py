@@ -92,10 +92,22 @@ def route(state: GraphState) -> dict:
         last_message=last_message[:500],  # truncate for prompt safety
     )
 
+    # why: only feed HumanMessages + plain AIMessages (no tool_calls / ToolMessages)
+    # to the routing LLM. Mixing in orphan ToolMessages triggers
+    # "messages with role 'tool' must be a response to a preceding 'tool_calls'"
+    # from Azure OpenAI. The Supervisor only needs the conversational arc.
+    history_for_routing = []
+    for m in messages[-12:]:
+        mtype = getattr(m, "type", None)
+        if mtype == "human":
+            history_for_routing.append(m)
+        elif mtype == "ai" and not getattr(m, "tool_calls", None):
+            history_for_routing.append(m)
+
     response: RoutingDecision = structured_llm.invoke(
         [
             SystemMessage(content=_SYSTEM_PROMPT),
-            *messages[-6:],  # last 3 turns (6 messages) for context
+            *history_for_routing[-6:],
             SystemMessage(content=routing_content),
         ]
     )

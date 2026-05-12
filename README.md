@@ -227,5 +227,4 @@ After the operator replies and the graph resumes, you'll see Memory (persist mod
 
 ## Contact
 
-Built by Pedro McKenzie + partner for Itility's selection-day testcase, 2026-05-07.
-Feedback / questions: open an issue or email mckenziepedro1@gmail.com.
+Built by McKenzie Pedro.
